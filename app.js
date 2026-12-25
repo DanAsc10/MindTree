@@ -159,7 +159,6 @@ function layout() {
 
     function place(n, depth) {
         let kids = children(n.id);
-        let start = cursor;
 
         if (kids.length) {
             kids.forEach(k => place(k, depth + 1));
@@ -323,9 +322,13 @@ function renderTree() {
         layer.append(el);
     });
 
-    layer.style.transform=`scale(${scale})`;
-svg.style.transform=`scale(${scale})`;
-svg.style.transformOrigin='0 0';
+    // ZOOM DOS BLOCOS E DAS LINHAS SVG
+
+    layer.style.transform = `scale(${scale})`;
+
+    svg.style.transform = `scale(${scale})`;
+    svg.style.transformOrigin = '0 0';
+
     $('#zoomValue').textContent = Math.round(scale * 100) + '%';
 }
 
