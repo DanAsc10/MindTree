@@ -5,6 +5,8 @@ const KEY = 'mindtree_v11';
 const THEME_KEY = 'mindtree_theme';
 const THEMES = ['default', 'light', 'forest', 'midnight'];
 const NODE_W = 178;
+const BRANCH_COLORS = ['#8979f5', '#3bb3a5', '#e0a44a', '#d96c9b', '#4c9be8', '#7bc45c'];
+let lastTap = {};
 const edgesSvg = $('#edges');
 
 let maps = [];
@@ -251,6 +253,18 @@ function setPositions(nodes, heights) {
     changed();
 }
 
+function branchColor(node) {
+    const all = current().nodes;
+    const get = i => all.find(x => x.id === i);
+    let n = node;
+
+    while (get(n.parent)?.parent) n = get(n.parent);
+
+    const i = all.filter(x => x.parent === n.parent).indexOf(n);
+
+    return BRANCH_COLORS[Math.max(0, i) % BRANCH_COLORS.length];
+}
+
 function renderTree() {
     const m = current();
     const nodes = visibleNodes();
@@ -343,6 +357,7 @@ function renderTree() {
 
         path.setAttribute('d', `M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}`);
         path.setAttribute('class', 'tree-edge');
+        path.style.stroke = branchColor(n);
         edgesSvg.append(path);
     });
 
@@ -489,26 +504,30 @@ function deleteNode() {
     notify('Bloco e suas subdivisões removidos.');
 }
 
+// Os eventos ficam na janela: soltar o botão sempre é detectado
 function startDrag(e, nid) {
-    if (e.target.closest('button')) return;
+    if (e.button !== 0 || e.target.closest('button')) return;
 
-    let el = e.currentTarget;
+    e.preventDefault(); // impede a seleção de texto e o arraste nativo
+    document.activeElement?.blur();
 
-    drag = {
-        id: nid,
-        x: e.clientX,
-        y: e.clientY,
-        moved: false
-    };
+    drag = { id: nid, x: e.clientX, y: e.clientY, moved: false };
 
-    el.setPointerCapture(e.pointerId);
+    window.addEventListener('pointermove', moveDrag);
+    window.addEventListener('pointerup', endDrag);
+    window.addEventListener('pointercancel', cancelDrag);
+}
 
-    el.addEventListener('pointermove', moveDrag);
-    el.addEventListener('pointerup', endDrag, { once: true });
-    el.addEventListener('pointercancel', () => {
-        drag = null;
-        renderTree();
-    }, { once: true });
+function stopListening() {
+    window.removeEventListener('pointermove', moveDrag);
+    window.removeEventListener('pointerup', endDrag);
+    window.removeEventListener('pointercancel', cancelDrag);
+}
+
+function cancelDrag() {
+    stopListening();
+    drag = null;
+    renderTree();
 }
 
 // Primeiro bloco sob o ponteiro, ignorando o que está sendo arrastado
@@ -520,6 +539,9 @@ function nodeAt(x, y, moving) {
 
 function moveDrag(e) {
     if (!drag) return;
+
+    // Botão já solto sem aviso do navegador: conclui agora
+    if (e.pointerType === 'mouse' && e.buttons === 0) return endDrag(e);
 
     const dx = e.clientX - drag.x;
     const dy = e.clientY - drag.y;
@@ -553,6 +575,8 @@ function moveDrag(e) {
 function endDrag(e) {
     if (!drag) return;
 
+    stopListening();
+
     // Arrastar de A até B: B vira uma ramificação de A
     const source = drag.id;
     const wasMoved = drag.moved;
@@ -575,7 +599,72 @@ function endDrag(e) {
 
     render();
     if (target) changed();
+
+    // Duplo clique: editar o título
+    if (!wasMoved) {
+        if (lastTap.id === source && Date.now() - lastTap.time < 350) editTitle();
+        lastTap = { id: source, time: Date.now() };
+    }
 }
+
+function editTitle() {
+    $('#editTitle')?.focus();
+    $('#editTitle')?.select();
+}
+
+// ATALHOS (como no MindMapFlow)
+document.addEventListener('keydown', e => {
+    if (e.target.id === 'editTitle' && (e.key === 'Enter' || e.key === 'Escape')) {
+        e.preventDefault();
+        e.target.blur();
+        return;
+    }
+
+    if ($('#editorView').hidden || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.target.closest('input, textarea, select, button, a')) return;
+
+    const n = current().nodes.find(x => x.id === selected);
+    if (!n) return;
+
+    const actions = {
+        Tab: () => addNode(n.id),
+        Enter: () => addNode(n.parent),
+        F2: editTitle,
+        Delete: deleteNode,
+        ' ': () => {
+            n.collapsed = !n.collapsed;
+            renderTree();
+            changed();
+        }
+    };
+
+    if (actions[e.key]) {
+        e.preventDefault();
+        actions[e.key]();
+    }
+});
+
+// Arrastar o fundo move a visão (no celular o toque já faz isso)
+$('#canvas').addEventListener('pointerdown', e => {
+    if (e.pointerType !== 'mouse' || e.button !== 0) return;
+    if (e.target.closest('.tree-node, .toolbar')) return;
+
+    e.preventDefault();
+
+    const canvas = $('#canvas');
+    const start = { x: e.clientX + canvas.scrollLeft, y: e.clientY + canvas.scrollTop };
+    const move = ev => {
+        canvas.scrollLeft = start.x - ev.clientX;
+        canvas.scrollTop = start.y - ev.clientY;
+    };
+    const stop = () => {
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', stop);
+    };
+
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', stop);
+});
 
 function newMap() {
     let m = {
