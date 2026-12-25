@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#111827">
+  <meta name="description" content="MindTree — organize ideias, projetos e sistemas em mapas visuais.">
+  <title>MindTree — Mapas de ideias</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar">
+    <a class="brand" href="#"><span class="brand-mark">M</span><span>mind<span class="brand-light">tree</span></span></a>
+    <button class="new-map" id="newMapBtn">＋ Novo mapa</button>
+    <div class="side-label">ESPAÇO DE TRABALHO</div>
+    <button class="side-link active" data-view="editor">▦　Editor</button>
+    <button class="side-link" data-view="templates">▤　Modelos</button>
+    <div class="side-label maps-label">SEUS MAPAS <button id="saveNowBtn" title="Salvar agora">↻</button></div>
+    <div id="mapList" class="map-list"></div>
+    <div class="sidebar-bottom">
+      <div class="storage-indicator"><span class="status-dot"></span> Salvo neste dispositivo</div>
+      <div class="profile"><div class="avatar">M</div><div><strong>Meu espaço</strong><small>Workspace pessoal</small></div></div>
+    </div>
+  </aside>
+
+  <main class="main-area">
+    <header class="topbar">
+      <div class="breadcrumb"><span>Workspace</span><b>/</b><strong id="breadcrumbTitle">Meu primeiro mapa</strong></div>
+      <div class="top-actions">
+        <span class="save-state" id="saveState">● Salvo</span>
+        <button class="btn btn-quiet" id="exportBtn">Exportar ↗</button>
+        <button class="btn btn-primary" id="saveBtn">Salvar mapa ✓</button>
+        <button class="mobile-menu" id="mobileMenuBtn" aria-label="Abrir menu">☰</button>
+      </div>
+    </header>
+
+    <section class="workspace" id="editorView">
+      <div class="map-heading">
+        <div>
+          <div class="eyebrow">EDITOR VISUAL <span class="live-dot"></span></div>
+          <input id="mapTitle" class="map-title" value="Meu primeiro mapa" aria-label="Nome do mapa">
+          <p class="map-subtitle">Transforme ideias soltas em estruturas claras.</p>
+        </div>
+        <div class="heading-tools">
+          <button class="icon-btn" id="zoomOut" title="Diminuir zoom">−</button>
+          <span id="zoomLabel">100%</span>
+          <button class="icon-btn" id="zoomIn" title="Aumentar zoom">＋</button>
+          <button class="icon-btn" id="fitBtn" title="Centralizar mapa">⌖</button>
+        </div>
+      </div>
+
+      <div class="editor-layout">
+        <div class="canvas-wrap" id="canvasWrap">
+          <div class="canvas-grid"></div>
+          <div class="canvas-toolbar">
+            <button id="addNodeBtn" class="tool-main">＋ Novo bloco</button>
+            <span class="toolbar-divider"></span>
+            <button id="connectBtn" class="tool-btn">⌁ Conectar</button>
+            <button id="deleteBtn" class="tool-btn">⌫ Excluir</button>
+            <span class="toolbar-hint">Arraste os blocos para organizar</span>
+          </div>
+          <svg id="connections" class="connections"></svg>
+          <div id="nodesLayer" class="nodes-layer"></div>
+          <div class="canvas-empty" id="emptyHint" hidden>
+            <span>◇</span><strong>Seu espaço está pronto</strong>
+            <p>Adicione um bloco para começar a organizar suas ideias.</p>
+            <button class="btn btn-primary" id="emptyAddBtn">＋ Criar primeiro bloco</button>
+          </div>
+          <div class="canvas-help"><kbd>Arrastar</kbd> mover bloco <span>·</span> <kbd>Conectar</kbd> selecionar origem e destino</div>
+        </div>
+
+        <aside class="properties-panel">
+          <div class="panel-head"><div><span class="eyebrow">PERSONALIZAÇÃO</span><h3>Propriedades</h3></div><span class="panel-glyph">◈</span></div>
+          <div id="propertiesContent" class="properties-content">
+            <div class="property-empty"><div class="empty-icon">⌖</div><strong>Nenhum bloco selecionado</strong><p>Selecione um elemento no mapa para editar seu conteúdo e aparência.</p></div>
+          </div>
+          <div class="panel-footer"><span class="status-dot"></span> Alterações salvas automaticamente</div>
+        </aside>
+      </div>
+    </section>
+
+    <section class="templates-view" id="templatesView" hidden>
+      <div class="eyebrow">PONTO DE PARTIDA</div>
+      <h1>Modelos para suas ideias.</h1>
+      <p class="templates-intro">Escolha uma estrutura pronta e adapte ao seu projeto.</p>
+      <div class="template-grid">
+        <button class="template-card" data-template="app"><div class="template-preview"><i>Aplicativo</i><span></span><b></b><b></b><b></b></div><strong>Desenvolvimento de aplicativos</strong><small>Da ideia à publicação, organize as etapas de criação.</small><em>Projeto · 8 blocos</em></button>
+        <button class="template-card" data-template="project"><div class="template-preview"><i>Projeto</i><span></span><b></b><b></b><b></b></div><strong>Organização de projetos</strong><small>Objetivos, recursos, etapas e entregas.</small><em>Planejamento · 7 blocos</em></button>
+        <button class="template-card" data-template="system"><div class="template-preview preview-system"><i>Usuário</i><span></span><b></b><b></b><b></b></div><strong>Arquitetura de sistemas</strong><small>Um fluxo inspirado no diagrama de referência.</small><em>Sistemas · 6 blocos</em></button>
+        <button class="template-card" data-template="study"><div class="template-preview preview-study"><i>Assunto</i><span></span><b></b><b></b><b></b></div><strong>Mapa mental de estudos</strong><small>Divida um tema em tópicos, conceitos e exemplos.</small><em>Estudos · 8 blocos</em></button>
+      </div>
+      <button class="btn btn-quiet back-editor" id="backEditorBtn">← Voltar ao editor</button>
+    </section>
+  </main>
+</div>
+<div id="toast" class="toast" role="status"></div>
+<script src="app.js"></script>
+</body>
+</html>
