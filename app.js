@@ -2,6 +2,10 @@ const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 
 const KEY = 'mindtree_v11';
+const THEME_KEY = 'mindtree_theme';
+const THEMES = ['default', 'light', 'forest', 'midnight'];
+const NODE_W = 178;
+const edgesSvg = $('#edges');
 
 let maps = [];
 let active = null;
@@ -145,111 +149,647 @@ function visibleNodes() {
     return current().nodes.filter(n => !hidden.has(n.id));
 }
 
-// NOVO SISTEMA DE DISTRIBUIÇÃO AUTOMÁTICA
-function layout() {
-    const m = current();
-    const visible = visibleNodes();
-    const byParent = new Map();
+// DISTRIBUIÇÃO AUTOMÁTICA
+// Cada ramo reserva a altura de que precisa, então blocos não se sobrepõem.
+function layout(nodes, heights) {
+    const xGap = 250;
+    const yGap = 28;
+    const rootGap = 56;
 
-    visible.forEach(n => {
-        const key = n.parent ?? null;
+    const ids = new Set(nodes.map(n => n.id));
+    const children = p => nodes.filter(n => n.parent === p);
+    const roots = nodes.filter(n => !n.parent || !ids.has(n.parent));
+    const sizes = new Map();
+    const stack = list =>
+        list.reduce((t, k) => t + sizes.get(k.id), 0) +
+        yGap * Math.max(0, list.length - 1);
 
-        if (!byParent.has(key)) {
-            byParent.set(key, []);
-        }
-
-        byParent.get(key).push(n);
-    });
-
-    const children = parent => byParent.get(parent) || [];
-    const roots = children(null);
-
-    const xGap = 245;
-    const yGap = 145;
-    const topPadding = 90;
-
-    let cursor = 0;
-
-    function measure(node) {
-        const kids = children(node.id);
-
-        if (!kids.length) {
-            node._layoutLeaves = 1;
-            return 1;
-        }
-
-        const total = kids.reduce(
-            (sum, child) => sum + measure(child),
-            0
-        );
-
-        node._layoutLeaves = total;
-
-        return total;
+    function measure(n) {
+        const kids = children(n.id);
+        kids.forEach(measure);
+        sizes.set(n.id, Math.max(heights.get(n.id), stack(kids)));
     }
 
-    roots.forEach(measure);
+    let maxDepth = 0;
 
-    function place(node, depth, top) {
-        const kids = children(node.id);
+    function place(n, depth, top) {
+        const kids = children(n.id);
+        const block = sizes.get(n.id);
+        const h = heights.get(n.id);
+        let center = top + block / 2;
 
-        node.x = 90 + depth * xGap;
+        maxDepth = Math.max(maxDepth, depth);
 
-        if (!kids.length) {
-            node.y = topPadding + cursor * yGap;
-            cursor++;
-            return;
+        if (kids.length) {
+            let y = top + (block - stack(kids)) / 2;
+
+            kids.forEach(k => {
+                place(k, depth + 1, y);
+                y += sizes.get(k.id) + yGap;
+            });
+
+            const mid = k => k.y + heights.get(k.id) / 2;
+            center = (mid(kids[0]) + mid(kids[kids.length - 1])) / 2;
+            center = Math.min(Math.max(center, top + h / 2), top + block - h / 2);
         }
 
-        let childTop = top;
+        n.x = depth * xGap;
+        n.y = center - h / 2;
+    }
 
-        kids.forEach(child => {
-            place(child, depth + 1, childTop);
+    let total = 0;
 
-            childTop += child._layoutLeaves * yGap;
+    roots.forEach(r => {
+        measure(r);
+        place(r, 0, total);
+        total += sizes.get(r.id) + rootGap;
+    });
+
+    // Centraliza o conjunto na área visível
+    const canvas = $('#canvas');
+    const width = maxDepth * xGap + NODE_W;
+    const height = Math.max(0, total - rootGap);
+    const offsetX = Math.max(40, (canvas.clientWidth / scale - width) / 2);
+    const offsetY = Math.max(40, ((canvas.clientHeight - 50) / scale - height) / 2);
+
+    nodes.forEach(n => {
+        n.x += offsetX;
+        n.y += offsetY;
+    });
+}
+
+function renderTree() {
+    const m = current();
+    const nodes = visibleNodes();
+    const layer = $('#treeLayer');
+    const canvas = $('#canvas');
+    const { scrollLeft, scrollTop } = canvas;
+    const heights = new Map();
+    const elements = new Map();
+
+    layer.className = 'tree-layer';
+    edgesSvg.innerHTML = '';
+    edgesSvg.style.top = '0';
+    edgesSvg.style.transform = '';
+    // As linhas ficam dentro da mesma camada dos blocos: o zoom vale para ambos
+    layer.replaceChildren(edgesSvg);
+
+    nodes.forEach(n => {
+        const kids = m.nodes.some(x => x.parent === n.id);
+        const el = document.createElement('div');
+
+        el.className = 'tree-node' + (selected === n.id ? ' selected' : '');
+        el.dataset.id = n.id;
+        el.dataset.color = n.color || 'violet';
+        el.style.touchAction = 'none';
+
+        el.innerHTML = `
+            <div class="node-tag">${esc(n.tag || 'IDEIA')}</div>
+            <div class="node-title">${esc(n.title)}</div>
+            ${n.note ? `<div class="node-note">${esc(n.note)}</div>` : ''}
+            ${kids
+                ? `<button class="node-collapse" title="Recolher/expandir">${n.collapsed ? '+' : '−'} ${descendants(n.id).length}</button>`
+                : ''}
+        `;
+
+        el.addEventListener('click', e => {
+            if (e.target.closest('.node-collapse')) {
+                n.collapsed = !n.collapsed;
+                renderTree();
+                changed();
+                return;
+            }
+
+            selected = n.id;
+            renderTree();
+            renderInspector();
         });
 
-        const first = kids[0];
-        const last = kids[kids.length - 1];
+        el.addEventListener('pointerdown', e => startDrag(e, n.id));
 
-        node.y = (first.y + last.y) / 2;
-    }
-
-    let rootTop = 0;
-
-    roots.forEach(root => {
-        place(root, 0, rootTop);
-
-        rootTop += root._layoutLeaves * yGap + yGap * 0.45;
+        layer.append(el);
+        elements.set(n.id, el);
+        heights.set(n.id, el.offsetHeight || 90);
     });
 
-    if (roots.length) {
-        const minY = Math.min(...roots.map(root => root.y));
+    layout(nodes, heights);
 
-        const shift = Math.max(
-            0,
-            topPadding + 35 - minY
-        );
+    let maxX = 0;
+    let maxY = 0;
 
-        if (shift) {
-            roots.forEach(root => {
-                const subtreeIds = new Set([
-                    root.id,
-                    ...descendants(root.id)
-                ]);
+    nodes.forEach(n => {
+        const el = elements.get(n.id);
+        el.style.left = n.x + 'px';
+        el.style.top = n.y + 'px';
+        maxX = Math.max(maxX, n.x + NODE_W + 40);
+        maxY = Math.max(maxY, n.y + heights.get(n.id) + 40);
+    });
 
-                visible.forEach(node => {
-                    if (subtreeIds.has(node.id)) {
-                        node.y += shift;
-                    }
-                });
-            });
+    layer.style.width = maxX + 'px';
+    layer.style.height = maxY + 'px';
+    edgesSvg.setAttribute('width', maxX);
+    edgesSvg.setAttribute('height', maxY);
+    edgesSvg.style.width = maxX + 'px';
+    edgesSvg.style.height = maxY + 'px';
+
+    nodes.forEach(n => {
+        const p = nodes.find(x => x.id === n.parent);
+        if (!p) return;
+
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        const x1 = p.x + NODE_W;
+        const y1 = p.y + heights.get(p.id) / 2;
+        const y2 = n.y + heights.get(n.id) / 2;
+        const mid = (x1 + n.x) / 2;
+
+        path.setAttribute('d', `M${x1},${y1} C${mid},${y1} ${mid},${y2} ${n.x},${y2}`);
+        path.setAttribute('class', 'tree-edge');
+        edgesSvg.append(path);
+    });
+
+    layer.style.transform = `scale(${scale})`;
+    canvas.scrollLeft = scrollLeft;
+    canvas.scrollTop = scrollTop;
+    $('#zoomValue').textContent = Math.round(scale * 100) + '%';
+}
+
+function organize() {
+    renderTree();
+    $('#canvas').scrollTo({ left: 0, top: 0, behavior: 'smooth' });
+    notify('Mapa organizado.');
+}
+
+// TEMAS
+function applyTheme(theme) {
+    if (!THEMES.includes(theme)) theme = 'default';
+
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem(THEME_KEY, theme);
+
+    if ($('#themeSelect')) $('#themeSelect').value = theme;
+}
+
+function renderInspector() {
+    let n = current().nodes.find(x => x.id === selected);
+    let box = $('#inspectorBody');
+
+    if (!n) {
+        box.innerHTML = `
+            <div class="empty">
+                <b>⌖</b>
+                <strong>Nenhum bloco selecionado</strong>
+                <p>Escolha um bloco para editar ou criar subdivisões.</p>
+            </div>
+        `;
+
+        return;
+    }
+
+    box.innerHTML = `
+        <div class="field">
+            <label>TÍTULO</label>
+            <input id="editTitle" maxlength="90" value="${esc(n.title)}">
+        </div>
+
+        <div class="field">
+            <label>DESCRIÇÃO</label>
+            <textarea id="editNote" maxlength="240">${esc(n.note || '')}</textarea>
+        </div>
+
+        <div class="field">
+            <label>ETIQUETA</label>
+            <input id="editTag" maxlength="25" value="${esc(n.tag || 'IDEIA')}">
+        </div>
+
+        <div class="field">
+            <label>COR</label>
+
+            <div class="colors">
+                ${colors.map(c => `
+                    <button class="color ${c} ${n.color === c ? 'active' : ''}" data-color="${c}"></button>
+                `).join('')}
+            </div>
+        </div>
+
+        <div class="actions">
+            <button class="secondary" id="childBtn">＋ Filho</button>
+            <button class="secondary" id="siblingBtn">＋ Irmão</button>
+        </div>
+
+        <div class="actions">
+            <button class="secondary" id="deleteBtn">Excluir bloco</button>
+        </div>
+    `;
+
+    [
+        ['editTitle', 'title'],
+        ['editNote', 'note'],
+        ['editTag', 'tag']
+    ].forEach(([el, key]) => {
+        $('#' + el).oninput = e => {
+            n[key] = e.target.value;
+
+            renderTree();
+            changed();
+        };
+    });
+
+    $$('.color').forEach(b => {
+        b.onclick = () => {
+            n.color = b.dataset.color;
+
+            renderTree();
+            renderInspector();
+            changed();
+        };
+    });
+
+    $('#childBtn').onclick = () => addNode(n.id);
+    $('#siblingBtn').onclick = () => addNode(n.parent);
+    $('#deleteBtn').onclick = deleteNode;
+}
+
+function addNode(parent) {
+    let n = {
+        id: id(),
+        parent,
+        title: 'Nova ideia',
+        note: 'Descreva esta ideia',
+        tag: 'IDEIA',
+        color: 'violet',
+        collapsed: false
+    };
+
+    current().nodes.push(n);
+
+    if (parent) {
+        let p = current().nodes.find(x => x.id === parent);
+
+        if (p) {
+            p.collapsed = false;
         }
     }
 
-    visible.forEach(n => {
-        delete n._layoutLeaves;
+    selected = n.id;
+
+    render();
+    changed();
+
+    $('#editTitle').focus();
+    $('#editTitle').select();
+}
+
+function deleteNode() {
+    if (!selected) return;
+
+    let ids = [selected, ...descendants(selected)];
+
+    current().nodes = current().nodes.filter(
+        n => !ids.includes(n.id)
+    );
+
+    selected = null;
+
+    render();
+    changed();
+
+    notify('Bloco e suas subdivisões removidos.');
+}
+
+function startDrag(e, nid) {
+    if (e.target.closest('button')) return;
+
+    let el = e.currentTarget;
+
+    drag = {
+        id: nid,
+        x: e.clientX,
+        y: e.clientY,
+        moved: false
+    };
+
+    el.setPointerCapture(e.pointerId);
+
+    el.addEventListener('pointermove', moveDrag);
+    el.addEventListener('pointerup', endDrag, { once: true });
+    el.addEventListener('pointercancel', () => {
+        drag = null;
+        renderTree();
+    }, { once: true });
+}
+
+// Primeiro bloco sob o ponteiro, ignorando o que está sendo arrastado
+function nodeAt(x, y, moving) {
+    return document.elementsFromPoint(x, y)
+        .map(el => el.closest('.tree-node'))
+        .find(el => el && el.dataset.id !== moving);
+}
+
+function moveDrag(e) {
+    if (!drag) return;
+
+    const dx = e.clientX - drag.x;
+    const dy = e.clientY - drag.y;
+
+    if (Math.abs(dx) + Math.abs(dy) > 7) drag.moved = true;
+    if (!drag.moved) return;
+
+    const el = $(`.tree-node[data-id="${drag.id}"]`);
+
+    // Divide pelo zoom para o bloco acompanhar o ponteiro
+    el.style.transform = `translate(${dx / scale}px,${dy / scale}px)`;
+    el.style.zIndex = 9;
+
+    const target = nodeAt(e.clientX, e.clientY, drag.id);
+
+    $$('.tree-node').forEach(x => x.classList.toggle('drop-target', x === target));
+}
+
+function endDrag(e) {
+    if (!drag) return;
+
+    const moving = drag.id;
+    const wasMoved = drag.moved;
+    const node = current().nodes.find(n => n.id === moving);
+    const target = wasMoved ? nodeAt(e.clientX, e.clientY, moving) : null;
+    const box = $('#canvas').getBoundingClientRect();
+    const inside =
+        e.clientX >= box.left && e.clientX <= box.right &&
+        e.clientY >= box.top && e.clientY <= box.bottom;
+
+    if (wasMoved && target) {
+        if (!descendants(moving).includes(target.dataset.id)) {
+            node.parent = target.dataset.id;
+            current().nodes.find(n => n.id === target.dataset.id).collapsed = false;
+            notify('Bloco movido para dentro da categoria.');
+        } else {
+            notify('Não é possível criar uma relação circular.');
+        }
+    } else if (wasMoved && inside && node.parent) {
+        node.parent = null;
+        notify('Bloco movido para o nível principal.');
+    }
+
+    selected = moving;
+    drag = null;
+
+    render();
+    if (wasMoved) changed();
+}
+
+function newMap() {
+    let m = {
+        id: id(),
+        title: 'Novo mapa',
+        nodes: []
+    };
+
+    maps.unshift(m);
+
+    active = m.id;
+    selected = null;
+
+    render();
+    changed();
+
+    notify('Novo mapa criado.');
+}
+
+function view(v) {
+    $('#editorView').hidden = v !== 'editor';
+    $('#templatesView').hidden = v !== 'templates';
+
+    $$('.nav').forEach(b => {
+        b.classList.toggle('active', b.dataset.view === v);
+    });
+}
+
+const samples = {
+    project: [
+        'Organização de projetos',
+        [
+            'Objetivos',
+            'Planejamento',
+            'Execução',
+            'Recursos',
+            'Cronograma',
+            'Resultados'
+        ]
+    ],
+
+    app: [
+        'Desenvolvimento de aplicativos',
+        [
+            'Pesquisa',
+            'Produto',
+            'Interface',
+            'Programação',
+            'Testes',
+            'Publicação'
+        ]
+    ],
+
+    study: [
+        'Mapa de estudos',
+        [
+            'Conceitos',
+            'Contexto',
+            'Características',
+            'Exemplos',
+            'Resumo',
+            'Questões'
+        ]
+    ]
+};
+
+function template(k) {
+    let [title, items] = samples[k];
+
+    let root = {
+        id: id(),
+        parent: null,
+        title,
+        note: 'Objetivo central',
+        tag: 'PROJETO',
+        color: 'violet',
+        collapsed: false
+    };
+
+    let nodes = [
+        root,
+
+        ...items.map((t, i) => ({
+            id: id(),
+            parent: root.id,
+            title: t,
+            note: 'Adicione detalhes aqui',
+            tag: 'CATEGORIA',
+            color: colors[i % 4],
+            collapsed: false
+        }))
+    ];
+
+    maps.unshift({
+        id: id(),
+        title,
+        nodes
     });
 
-    return visible;
+    active = maps[0].id;
+    selected = null;
+
+    view('editor');
+    render();
+    changed();
+
+    notify('Modelo criado.');
 }
+
+function exportJSON() {
+    let blob = new Blob(
+        [JSON.stringify(current(), null, 2)],
+        { type: 'application/json' }
+    );
+
+    let a = document.createElement('a');
+
+    a.href = URL.createObjectURL(blob);
+
+    a.download = current().title.replace(
+        /[^a-z0-9-_]/gi,
+        '_'
+    ) + '.json';
+
+    a.click();
+
+    URL.revokeObjectURL(a.href);
+}
+
+// EVENTOS
+
+$('#newMap').onclick = newMap;
+
+$('#addRoot').onclick = () => addNode(null);
+
+$('#addChild').onclick = () => {
+    selected
+        ? addNode(selected)
+        : notify('Selecione um bloco primeiro.');
+};
+
+$('#addSibling').onclick = () => {
+    let n = current().nodes.find(x => x.id === selected);
+
+    if (n) {
+        addNode(n.parent);
+    } else {
+        notify('Selecione um bloco primeiro.');
+    }
+};
+
+$('#collapseAll').onclick = () => {
+    current().nodes.forEach(n => {
+        if (current().nodes.some(x => x.parent === n.id)) {
+            n.collapsed = true;
+        }
+    });
+
+    renderTree();
+    changed();
+};
+
+$('#expandAll').onclick = () => {
+    current().nodes.forEach(n => {
+        n.collapsed = false;
+    });
+
+    renderTree();
+    changed();
+};
+
+$('#save').onclick = () => {
+    save();
+    notify('Mapa salvo neste dispositivo.');
+};
+
+$('#saveNow').onclick = () => {
+    save();
+    notify('Salvo.');
+};
+
+$('#mapTitle').oninput = e => {
+    current().title = e.target.value;
+
+    $('#crumbTitle').textContent = e.target.value;
+
+    $('#mapList').querySelectorAll('.map-item').forEach(b => {
+        if (b.dataset.id === active) {
+            b.textContent = e.target.value;
+        }
+    });
+
+    changed();
+};
+
+$('#export').onclick = exportJSON;
+
+$('#zoomIn').onclick = () => {
+    scale = Math.min(1.5, scale + 0.1);
+    renderTree();
+};
+
+$('#zoomOut').onclick = () => {
+    scale = Math.max(0.55, scale - 0.1);
+    renderTree();
+};
+
+$('#resetZoom').onclick = () => {
+    scale = 1;
+    renderTree();
+};
+
+$$('.nav').forEach(b => {
+    b.onclick = () => {
+        view(b.dataset.view);
+        $('#sidebar').classList.remove('open');
+    };
+});
+
+$$('.template').forEach(b => {
+    b.onclick = () => template(b.dataset.template);
+});
+
+$('#back').onclick = () => view('editor');
+
+$('#menu').onclick = () => {
+    $('#sidebar').classList.toggle('open');
+};
+
+if ($('#organize')) $('#organize').onclick = organize;
+if ($('#themeSelect')) $('#themeSelect').onchange = e => applyTheme(e.target.value);
+
+window.addEventListener('resize', () => {
+    if (!drag) renderTree();
+});
+
+// INICIALIZAÇÃO
+
+applyTheme(localStorage.getItem(THEME_KEY));
+
+try {
+    maps = JSON.parse(localStorage.getItem(KEY) || '[]');
+} catch {
+    maps = [];
+}
+
+if (!maps.length) {
+    maps = [starter()];
+    save();
+}
+
+active = maps[0].id;
+
+render();
+
+// Recalcula as alturas depois que as fontes carregam
+document.fonts?.ready.then(renderTree);
