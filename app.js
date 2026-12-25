@@ -149,7 +149,7 @@ function visibleNodes() {
     return current().nodes.filter(n => !hidden.has(n.id));
 }
 
-// DISTRIBUIÇÃO AUTOMÁTICA
+// POSIÇÕES INICIAIS
 // Cada ramo reserva a altura de que precisa, então blocos não se sobrepõem.
 function layout(nodes, heights) {
     const xGap = 250;
@@ -218,6 +218,39 @@ function layout(nodes, heights) {
     });
 }
 
+// Cada bloco recebe uma posição (px, py) uma única vez e não sai mais dela
+function setPositions(nodes, heights) {
+    const fresh = nodes.filter(n => n.px === undefined);
+    if (!fresh.length) return;
+
+    if (fresh.length === nodes.length) {
+        layout(nodes, heights);
+        nodes.forEach(n => {
+            n.px = n.x;
+            n.py = n.y;
+        });
+    } else {
+        fresh.forEach(n => {
+            const placed = nodes.filter(o => o.px !== undefined);
+            const p = placed.find(o => o.id === n.parent);
+            const x = p ? p.px + 250 : 40;
+            let y = p ? p.py : 40;
+            const h = heights.get(n.id);
+
+            while (placed.some(o =>
+                Math.abs(o.px - x) < NODE_W + 20 &&
+                y < o.py + heights.get(o.id) + 20 &&
+                o.py < y + h + 20
+            )) y += 20;
+
+            n.px = x;
+            n.py = y;
+        });
+    }
+
+    changed();
+}
+
 function renderTree() {
     const m = current();
     const nodes = visibleNodes();
@@ -272,7 +305,11 @@ function renderTree() {
         heights.set(n.id, el.offsetHeight || 90);
     });
 
-    layout(nodes, heights);
+    setPositions(nodes, heights);
+    nodes.forEach(n => {
+        n.x = n.px;
+        n.y = n.py;
+    });
 
     let maxX = 0;
     let maxY = 0;
@@ -297,12 +334,14 @@ function renderTree() {
         if (!p) return;
 
         const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-        const x1 = p.x + NODE_W;
+        const right = n.x >= p.x;
+        const x1 = p.x + (right ? NODE_W : 0);
+        const x2 = n.x + (right ? 0 : NODE_W);
         const y1 = p.y + heights.get(p.id) / 2;
         const y2 = n.y + heights.get(n.id) / 2;
-        const mid = (x1 + n.x) / 2;
+        const mid = (x1 + x2) / 2;
 
-        path.setAttribute('d', `M${x1},${y1} C${mid},${y1} ${mid},${y2} ${n.x},${y2}`);
+        path.setAttribute('d', `M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}`);
         path.setAttribute('class', 'tree-edge');
         edgesSvg.append(path);
     });
@@ -311,12 +350,6 @@ function renderTree() {
     canvas.scrollLeft = scrollLeft;
     canvas.scrollTop = scrollTop;
     $('#zoomValue').textContent = Math.round(scale * 100) + '%';
-}
-
-function organize() {
-    renderTree();
-    $('#canvas').scrollTo({ left: 0, top: 0, behavior: 'smooth' });
-    notify('Mapa organizado.');
 }
 
 // TEMAS
@@ -494,11 +527,23 @@ function moveDrag(e) {
     if (Math.abs(dx) + Math.abs(dy) > 7) drag.moved = true;
     if (!drag.moved) return;
 
+    const source = current().nodes.find(n => n.id === drag.id);
     const el = $(`.tree-node[data-id="${drag.id}"]`);
+    const box = $('#treeLayer').getBoundingClientRect();
+    const x1 = source.px + NODE_W / 2;
+    const y1 = source.py + el.offsetHeight / 2;
+    let line = $('#dragLine');
 
-    // Divide pelo zoom para o bloco acompanhar o ponteiro
-    el.style.transform = `translate(${dx / scale}px,${dy / scale}px)`;
-    el.style.zIndex = 9;
+    if (!line) {
+        line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        line.id = 'dragLine';
+        line.setAttribute('class', 'tree-edge');
+        line.setAttribute('stroke-dasharray', '6 5');
+        edgesSvg.append(line);
+    }
+
+    line.setAttribute('d',
+        `M${x1},${y1} L${(e.clientX - box.left) / scale},${(e.clientY - box.top) / scale}`);
 
     const target = nodeAt(e.clientX, e.clientY, drag.id);
 
@@ -508,33 +553,28 @@ function moveDrag(e) {
 function endDrag(e) {
     if (!drag) return;
 
-    const moving = drag.id;
+    // Arrastar de A até B: B vira uma ramificação de A
+    const source = drag.id;
     const wasMoved = drag.moved;
-    const node = current().nodes.find(n => n.id === moving);
-    const target = wasMoved ? nodeAt(e.clientX, e.clientY, moving) : null;
-    const box = $('#canvas').getBoundingClientRect();
-    const inside =
-        e.clientX >= box.left && e.clientX <= box.right &&
-        e.clientY >= box.top && e.clientY <= box.bottom;
+    const target = wasMoved ? nodeAt(e.clientX, e.clientY, source) : null;
 
-    if (wasMoved && target) {
-        if (!descendants(moving).includes(target.dataset.id)) {
-            node.parent = target.dataset.id;
-            current().nodes.find(n => n.id === target.dataset.id).collapsed = false;
-            notify('Bloco movido para dentro da categoria.');
+    if (target) {
+        const child = current().nodes.find(n => n.id === target.dataset.id);
+
+        if (!descendants(child.id).includes(source)) {
+            child.parent = source;
+            current().nodes.find(n => n.id === source).collapsed = false;
+            notify('Ramificação criada.');
         } else {
             notify('Não é possível criar uma relação circular.');
         }
-    } else if (wasMoved && inside && node.parent) {
-        node.parent = null;
-        notify('Bloco movido para o nível principal.');
     }
 
-    selected = moving;
+    selected = source;
     drag = null;
 
     render();
-    if (wasMoved) changed();
+    if (target) changed();
 }
 
 function newMap() {
@@ -765,7 +805,6 @@ $('#menu').onclick = () => {
     $('#sidebar').classList.toggle('open');
 };
 
-if ($('#organize')) $('#organize').onclick = organize;
 if ($('#themeSelect')) $('#themeSelect').onchange = e => applyTheme(e.target.value);
 
 window.addEventListener('resize', () => {
