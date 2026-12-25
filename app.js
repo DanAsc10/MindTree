@@ -91,7 +91,37 @@ function save() {
     $('#saveStatus').textContent = '● Salvo';
 }
 
+let undoStack = [];
+let snapshot = localStorage.getItem(KEY);
+let lastEdit = 0;
+
+function remember() {
+    const now = JSON.stringify(maps);
+    if (now === snapshot) return;
+
+    // Digitação contínua conta como um único passo
+    const typing = document.activeElement?.matches('input, textarea');
+    if (snapshot && !(typing && Date.now() - lastEdit < 1000)) {
+        undoStack.push(snapshot);
+        if (undoStack.length > 50) undoStack.shift();
+    }
+
+    snapshot = now;
+    lastEdit = Date.now();
+}
+
+function undo() {
+    if (!undoStack.length) return notify('Nada para desfazer.');
+
+    snapshot = undoStack.pop();
+    maps.splice(0, maps.length, ...JSON.parse(snapshot));
+    selected = null;
+    save();
+    render();
+}
+
 function changed() {
+    remember();
     $('#saveStatus').textContent = '● Salvando…';
 
     clearTimeout(window.st);
@@ -220,39 +250,6 @@ function layout(nodes, heights) {
     });
 }
 
-// Cada bloco recebe uma posição (px, py) uma única vez e não sai mais dela
-function setPositions(nodes, heights) {
-    const fresh = nodes.filter(n => n.px === undefined);
-    if (!fresh.length) return;
-
-    if (fresh.length === nodes.length) {
-        layout(nodes, heights);
-        nodes.forEach(n => {
-            n.px = n.x;
-            n.py = n.y;
-        });
-    } else {
-        fresh.forEach(n => {
-            const placed = nodes.filter(o => o.px !== undefined);
-            const p = placed.find(o => o.id === n.parent);
-            const x = p ? p.px + 250 : 40;
-            let y = p ? p.py : 40;
-            const h = heights.get(n.id);
-
-            while (placed.some(o =>
-                Math.abs(o.px - x) < NODE_W + 20 &&
-                y < o.py + heights.get(o.id) + 20 &&
-                o.py < y + h + 20
-            )) y += 20;
-
-            n.px = x;
-            n.py = y;
-        });
-    }
-
-    changed();
-}
-
 function branchColor(node) {
     const all = current().nodes;
     const get = i => all.find(x => x.id === i);
@@ -285,7 +282,7 @@ function renderTree() {
         const kids = m.nodes.some(x => x.parent === n.id);
         const el = document.createElement('div');
 
-        el.className = 'tree-node' + (selected === n.id ? ' selected' : '');
+        el.className = 'tree-node' + (selected === n.id ? ' selected' : '') + (n.parent ? '' : ' root');
         el.dataset.id = n.id;
         el.dataset.color = n.color || 'violet';
         el.style.touchAction = 'none';
@@ -316,14 +313,11 @@ function renderTree() {
 
         layer.append(el);
         elements.set(n.id, el);
-        heights.set(n.id, el.offsetHeight || 90);
     });
 
-    setPositions(nodes, heights);
-    nodes.forEach(n => {
-        n.x = n.px;
-        n.y = n.py;
-    });
+    elements.forEach((el, i) => heights.set(i, el.offsetHeight || 90));
+
+    layout(nodes, heights);
 
     let maxX = 0;
     let maxY = 0;
@@ -552,8 +546,8 @@ function moveDrag(e) {
     const source = current().nodes.find(n => n.id === drag.id);
     const el = $(`.tree-node[data-id="${drag.id}"]`);
     const box = $('#treeLayer').getBoundingClientRect();
-    const x1 = source.px + NODE_W / 2;
-    const y1 = source.py + el.offsetHeight / 2;
+    const x1 = source.x + NODE_W / 2;
+    const y1 = source.y + el.offsetHeight / 2;
     let line = $('#dragLine');
 
     if (!line) {
@@ -617,6 +611,13 @@ document.addEventListener('keydown', e => {
     if (e.target.id === 'editTitle' && (e.key === 'Enter' || e.key === 'Escape')) {
         e.preventDefault();
         e.target.blur();
+        return;
+    }
+
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' &&
+        !e.target.closest('input, textarea')) {
+        e.preventDefault();
+        undo();
         return;
     }
 
@@ -899,6 +900,68 @@ if ($('#themeSelect')) $('#themeSelect').onchange = e => applyTheme(e.target.val
 window.addEventListener('resize', () => {
     if (!drag) renderTree();
 });
+
+function exportPng() {
+    const nodes = $$('.tree-node');
+    if (!nodes.length) return notify('O mapa está vazio.');
+
+    const layer = $('#treeLayer');
+    const out = document.createElement('canvas');
+    out.width = parseFloat(layer.style.width) * 2;
+    out.height = parseFloat(layer.style.height) * 2;
+
+    const c = out.getContext('2d');
+    c.scale(2, 2);
+    c.fillStyle = getComputedStyle($('#canvas')).backgroundColor;
+    c.fillRect(0, 0, out.width, out.height);
+    c.lineWidth = 2;
+
+    $$('#edges path').forEach(p => {
+        c.strokeStyle = p.style.stroke;
+        c.stroke(new Path2D(p.getAttribute('d')));
+    });
+
+    nodes.forEach(el => {
+        const x = el.offsetLeft;
+        const y = el.offsetTop;
+        const style = getComputedStyle(el);
+
+        c.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--node');
+        c.strokeStyle = style.borderColor;
+        c.beginPath();
+        c.rect(x, y, el.offsetWidth, el.offsetHeight);
+        c.fill();
+        c.stroke();
+
+        c.fillStyle = style.color;
+        el.querySelectorAll('.node-tag, .node-title, .node-note').forEach(t => {
+            const s = getComputedStyle(t);
+            c.font = `${s.fontWeight} ${s.fontSize} sans-serif`;
+
+            let line = '';
+            let ty = y + t.offsetTop + parseFloat(s.fontSize);
+
+            t.textContent.split(' ').forEach(word => {
+                if (line && c.measureText(line + ' ' + word).width > t.offsetWidth) {
+                    c.fillText(line, x + t.offsetLeft, ty, t.offsetWidth);
+                    line = word;
+                    ty += parseFloat(s.fontSize) * 1.3;
+                } else {
+                    line = line ? line + ' ' + word : word;
+                }
+            });
+
+            c.fillText(line, x + t.offsetLeft, ty, t.offsetWidth);
+        });
+    });
+
+    const a = document.createElement('a');
+    a.href = out.toDataURL('image/png');
+    a.download = 'mindtree.png';
+    a.click();
+}
+
+if ($('#exportPng')) $('#exportPng').onclick = exportPng;
 
 // INICIALIZAÇÃO
 

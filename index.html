@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#101827"><title>MindTree 1.1 — Editor hierárquico</title>
+<meta name="theme-color" content="#101827"><title>MindTree 1.2 — Editor hierárquico</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
@@ -10,7 +10,7 @@
 <body>
 <div class="app">
 <aside class="sidebar" id="sidebar">
-<a class="brand" href="#"><span class="brand-icon">M</span>mind<span>tree</span><small>1.1</small></a>
+<a class="brand" href="#"><span class="brand-icon">M</span>mind<span>tree</span><small>1.2</small></a>
 <button class="primary wide" id="newMap">＋ Novo mapa</button>
 <div class="section-label">ESPAÇO DE TRABALHO</div>
 <button class="nav active" data-view="editor">▦　Editor</button><button class="nav" data-view="templates">▤　Modelos</button>
@@ -18,13 +18,13 @@
 <div class="sidebar-bottom"><span class="online-dot"></span> Salvo neste dispositivo</div>
 </aside>
 <main>
-<header class="topbar"><div class="crumb">Workspace　/　<strong id="crumbTitle">Meu projeto</strong></div><div class="top-actions"><span id="saveStatus">● Salvo</span><button class="secondary" id="export">Exportar</button><button class="primary" id="save">Salvar</button><button class="menu" id="menu">☰</button></div></header>
+<header class="topbar"><div class="crumb">Workspace　/　<strong id="crumbTitle">Meu projeto</strong></div><div class="top-actions"><span id="saveStatus">● Salvo</span><select id="themeSelect" class="secondary" aria-label="Tema"><option value="default">Padrão</option><option value="light">Claro</option><option value="forest">Floresta</option><option value="midnight">Meia-noite</option></select><button class="secondary" id="exportPng">PNG</button><button class="secondary" id="export">Exportar</button><button class="primary" id="save">Salvar</button><button class="menu" id="menu">☰</button></div></header>
 <section id="editorView" class="page">
 <div class="heading"><div><div class="overline">EDITOR HIERÁRQUICO <i></i></div><input id="mapTitle" class="map-title" value="Meu projeto"><p>Construa ideias em níveis, conecte conceitos e organize projetos.</p></div>
 <div class="zoom"><button id="zoomOut">−</button><span id="zoomValue">100%</span><button id="zoomIn">＋</button><button id="resetZoom">⌖</button></div></div>
 <div class="editor">
 <div class="canvas" id="canvas">
-<div class="toolbar"><button class="primary" id="addRoot">＋ Bloco principal</button><button id="addChild">＋ Filho</button><button id="addSibling">＋ Irmão</button><button id="collapseAll">↕ Recolher tudo</button><button id="expandAll">↕ Expandir tudo</button><span>Arraste um bloco sobre outro para criar uma relação de filho.</span></div>
+<div class="toolbar"><button class="primary" id="addRoot">＋ Bloco principal</button><button id="addChild">＋ Filho</button><button id="addSibling">＋ Irmão</button><button id="collapseAll">↕ Recolher tudo</button><button id="expandAll">↕ Expandir tudo</button><span>Arraste de um bloco até outro para juntar. Tab: filho · Enter: irmão · Ctrl+Z: desfazer</span></div>
 <svg id="edges"></svg><div id="treeLayer"></div>
 <div class="canvas-hint">Selecione um bloco para editar · Arraste para reorganizar</div>
 </div>

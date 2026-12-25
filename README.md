@@ -19,3 +19,10 @@ No GitHub: Settings → Pages → Deploy from a branch → `main` → `/ (root)`
 
 ## Observação
 A versão 1.1 utiliza uma nova chave de armazenamento local (`mindtree_v11`). Os mapas criados na versão anterior não são convertidos automaticamente. Exporte-os em JSON antes de substituir, caso queira preservar os dados.
+
+## Versão 1.2
+- Arraste de um bloco até outro para juntar; o mapa se reorganiza.
+- Temas: Padrão, Claro, Floresta e Meia-noite.
+- Atalhos: Tab (filho), Enter (irmão), Espaço (recolher), Delete (excluir), F2 (editar), Ctrl+Z (desfazer).
+- Exportação em PNG e JSON.
+- Os dados continuam na chave `mindtree_v11`.
