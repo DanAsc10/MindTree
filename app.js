@@ -181,6 +181,31 @@ function visibleNodes() {
     return current().nodes.filter(n => !hidden.has(n.id));
 }
 
+function render() {
+    const m = current();
+    if (!m) return;
+
+    $('#mapTitle').value = m.title;
+    $('#crumbTitle').textContent = m.title;
+
+    $('#mapList').innerHTML = maps.map(map => `
+        <button class="map-item ${map.id === active ? 'active' : ''}" data-id="${esc(map.id)}">
+            ${esc(map.title)}
+        </button>
+    `).join('');
+
+    $$('.map-item').forEach(button => {
+        button.onclick = () => {
+            active = button.dataset.id;
+            selected = null;
+            render();
+        };
+    });
+
+    renderTree();
+    renderInspector();
+}
+
 // POSIÇÕES INICIAIS
 // Cada ramo reserva a altura de que precisa, então blocos não se sobrepõem.
 function layout(nodes, heights) {
@@ -579,7 +604,7 @@ function endDrag(e) {
     if (target) {
         const child = current().nodes.find(n => n.id === target.dataset.id);
 
-        if (!descendants(child.id).includes(source)) {
+        if (!descendants(source).includes(child.id) && source !== child.id) {
             child.parent = source;
             current().nodes.find(n => n.id === source).collapsed = false;
             notify('Ramificação criada.');
@@ -792,7 +817,7 @@ function exportJSON() {
 
     a.click();
 
-    URL.revokeObjectURL(a.href);
+    setTimeout(() => URL.revokeObjectURL(a.href), 0);
 }
 
 // EVENTOS
@@ -907,13 +932,15 @@ function exportPng() {
 
     const layer = $('#treeLayer');
     const out = document.createElement('canvas');
-    out.width = parseFloat(layer.style.width) * 2;
-    out.height = parseFloat(layer.style.height) * 2;
+    const width = parseFloat(layer.style.width);
+    const height = parseFloat(layer.style.height);
+    out.width = width * 2;
+    out.height = height * 2;
 
     const c = out.getContext('2d');
     c.scale(2, 2);
     c.fillStyle = getComputedStyle($('#canvas')).backgroundColor;
-    c.fillRect(0, 0, out.width, out.height);
+    c.fillRect(0, 0, width, height);
     c.lineWidth = 2;
 
     $$('#edges path').forEach(p => {
