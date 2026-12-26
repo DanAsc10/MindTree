@@ -115,6 +115,7 @@ function undo() {
 
     snapshot = undoStack.pop();
     maps.splice(0, maps.length, ...JSON.parse(snapshot));
+    if (!maps.some(m => m.id === active)) active = maps[0]?.id;
     selected = null;
     save();
     render();
@@ -260,6 +261,30 @@ function branchColor(node) {
     const i = all.filter(x => x.parent === n.parent).indexOf(n);
 
     return BRANCH_COLORS[Math.max(0, i) % BRANCH_COLORS.length];
+}
+
+function render() {
+    let m = current();
+
+    $('#mapTitle').value = m.title;
+    $('#crumbTitle').textContent = m.title;
+
+    $('#mapList').innerHTML = maps.map(x => `
+        <button class="map-item ${x.id === active ? 'active' : ''}" data-id="${x.id}">
+            ${esc(x.title)}
+        </button>
+    `).join('');
+
+    $$('.map-item').forEach(b => {
+        b.onclick = () => {
+            active = b.dataset.id;
+            selected = null;
+            render();
+        };
+    });
+
+    renderTree();
+    renderInspector();
 }
 
 function renderTree() {
